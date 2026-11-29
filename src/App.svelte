@@ -523,15 +523,18 @@
   }
 
   async function startPageScan() {
-    showAdd = true;
-    addMode = 'qr';
     pageScanMessage = '';
     pageScanError = '';
     addError = '';
     vault.error = '';
 
     if (!hasRuntimeMessaging()) {
-      pageScanError = tr('scanPageUnavailable');
+      const unavailable = tr('scanPageUnavailable');
+      if (showAdd) {
+        pageScanError = unavailable;
+      } else {
+        vault.error = unavailable;
+      }
       return;
     }
 
@@ -545,7 +548,12 @@
       closeExtensionWindow();
     } catch (error) {
       pageScanState = 'idle';
-      pageScanError = getErrorMessage(error, tr('scanPageFailed'));
+      const failed = getErrorMessage(error, tr('scanPageFailed'));
+      if (showAdd) {
+        pageScanError = failed;
+      } else {
+        vault.error = failed;
+      }
     }
   }
 
@@ -1094,7 +1102,12 @@
           class="absolute inset-0 flex min-h-0 flex-col overflow-hidden bg-base-100"
           transition:viewTransition={{ x: -20, instant: !animateViewTransition }}
         >
-          <AppBar onsettings={showSettings} />
+          <AppBar
+            onscan={startPageScan}
+            onsettings={showSettings}
+            scanDisabled={pageScanBusy || addBusy}
+            scanning={pageScanBusy}
+          />
 
           <!-- The reserved gutter keeps the list from shifting sideways when
                revealing more codes makes the scrollbar appear. -->

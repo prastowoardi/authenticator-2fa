@@ -128,6 +128,7 @@ export const MESSAGE_KEYS = [
   'light',
   'dark',
   'scanPage',
+  'scanQrCode',
   'scanPageStart',
   'scanPageFailed',
   'scanPageUnavailable',
@@ -363,6 +364,7 @@ const en: Record<MessageKey, string> = {
   light: 'Light',
   dark: 'Dark',
   scanPage: 'Scan page',
+  scanQrCode: 'Scan QR code',
   scanPageStart: 'Select QR on page',
   scanPageFailed: 'Page scan failed. Try a tighter selection or use QR image import.',
   scanPageUnavailable: 'Page scan is unavailable here.'
@@ -550,6 +552,7 @@ const dictionaries: Record<string, Record<MessageKey, string>> = {
     light: 'Claro',
     dark: 'Oscuro',
     scanPage: 'Escanear página',
+    scanQrCode: 'Escanear código QR',
     scanPageStart: 'Seleccionar QR en la página',
     scanPageFailed: 'El escaneo de la página falló. Prueba una selección más precisa o importa una imagen QR.',
     scanPageUnavailable: 'El escaneo de páginas no está disponible aquí.'
@@ -733,6 +736,7 @@ const dictionaries: Record<string, Record<MessageKey, string>> = {
     light: 'लाइट',
     dark: 'डार्क',
     scanPage: 'पेज स्कैन करें',
+    scanQrCode: 'QR कोड स्कैन करें',
     scanPageStart: 'पेज पर QR चुनें',
     scanPageFailed: 'पेज स्कैन विफल रहा। छोटा चयन आज़माएं या QR इमेज आयात करें।',
     scanPageUnavailable: 'पेज स्कैन यहां उपलब्ध नहीं है।'
@@ -916,6 +920,7 @@ const dictionaries: Record<string, Record<MessageKey, string>> = {
     light: 'فاتح',
     dark: 'داكن',
     scanPage: 'مسح الصفحة',
+    scanQrCode: 'مسح رمز QR',
     scanPageStart: 'تحديد QR في الصفحة',
     scanPageFailed: 'فشل مسح الصفحة. جرّب تحديدا أدق أو استورد صورة QR.',
     scanPageUnavailable: 'مسح الصفحة غير متاح هنا.'
@@ -1099,6 +1104,7 @@ const dictionaries: Record<string, Record<MessageKey, string>> = {
     light: 'লাইট',
     dark: 'ডার্ক',
     scanPage: 'পেজ স্ক্যান',
+    scanQrCode: 'QR কোড স্ক্যান করুন',
     scanPageStart: 'পেজে QR নির্বাচন করুন',
     scanPageFailed: 'পেজ স্ক্যান ব্যর্থ হয়েছে। আরও ছোট নির্বাচন চেষ্টা করুন বা QR ছবি ইমপোর্ট করুন।',
     scanPageUnavailable: 'পেজ স্ক্যান এখানে উপলব্ধ নয়।'
@@ -1283,6 +1289,7 @@ const dictionaries: Record<string, Record<MessageKey, string>> = {
     light: 'Claro',
     dark: 'Escuro',
     scanPage: 'Escanear página',
+    scanQrCode: 'Escanear código QR',
     scanPageStart: 'Selecionar QR na página',
     scanPageFailed: 'Falha ao escanear a página. Tente uma seleção mais precisa ou importe uma imagem QR.',
     scanPageUnavailable: 'O escaneamento de página não está disponível aqui.'
@@ -1467,6 +1474,7 @@ const dictionaries: Record<string, Record<MessageKey, string>> = {
     light: 'Светлая',
     dark: 'Темная',
     scanPage: 'Сканировать страницу',
+    scanQrCode: 'Сканировать QR-код',
     scanPageStart: 'Выбрать QR на странице',
     scanPageFailed: 'Не удалось сканировать страницу. Выберите область точнее или импортируйте QR-изображение.',
     scanPageUnavailable: 'Сканирование страницы здесь недоступно.'
@@ -1649,6 +1657,7 @@ const dictionaries: Record<string, Record<MessageKey, string>> = {
     light: 'ライト',
     dark: 'ダーク',
     scanPage: 'ページをスキャン',
+    scanQrCode: 'QRコードをスキャン',
     scanPageStart: 'ページ上のQRを選択',
     scanPageFailed: 'ページスキャンに失敗しました。範囲を絞るか、QR画像をインポートしてください。',
     scanPageUnavailable: 'ページスキャンはここでは利用できません。'
@@ -1833,6 +1842,7 @@ const dictionaries: Record<string, Record<MessageKey, string>> = {
     light: 'Clair',
     dark: 'Sombre',
     scanPage: 'Scanner la page',
+    scanQrCode: 'Scanner le code QR',
     scanPageStart: 'Sélectionner le QR sur la page',
     scanPageFailed: 'Le scan de la page a échoué. Essayez une sélection plus précise ou importez une image QR.',
     scanPageUnavailable: 'Le scan de page n’est pas disponible ici.'
@@ -2017,6 +2027,7 @@ const dictionaries: Record<string, Record<MessageKey, string>> = {
     light: 'Hell',
     dark: 'Dunkel',
     scanPage: 'Seite scannen',
+    scanQrCode: 'QR-Code scannen',
     scanPageStart: 'QR auf Seite auswählen',
     scanPageFailed: 'Seitenscan fehlgeschlagen. Wähle enger aus oder importiere ein QR-Bild.',
     scanPageUnavailable: 'Seitenscan ist hier nicht verfügbar.'
@@ -2197,6 +2208,7 @@ const dictionaries: Record<string, Record<MessageKey, string>> = {
     light: '浅色',
     dark: '深色',
     scanPage: '扫描页面',
+    scanQrCode: '扫描 QR 码',
     scanPageStart: '在页面上选择 QR',
     scanPageFailed: '页面扫描失败。请缩小选择范围，或导入 QR 图片。',
     scanPageUnavailable: '此处无法扫描页面。'
@@ -2380,6 +2392,7 @@ const dictionaries: Record<string, Record<MessageKey, string>> = {
     light: 'Açık',
     dark: 'Koyu',
     scanPage: 'Sayfayı tara',
+    scanQrCode: 'Karekod tara',
     scanPageStart: 'Sayfada karekod seç',
     scanPageFailed: 'Sayfa taraması başarısız oldu. Daha dar bir seçim deneyin veya karekod görüntüsü içe aktarmayı kullanın.',
     scanPageUnavailable: 'Sayfa taraması burada kullanılamıyor.'
