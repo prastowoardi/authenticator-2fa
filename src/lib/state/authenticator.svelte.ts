@@ -45,6 +45,7 @@ import type {
   VaultEnvelope
 } from '../auth/types';
 import { createDefaultAppSettings, normalizeAppSettings } from '../auth/types';
+import { t, type MessageKey, type MessageValues } from '../i18n/messages';
 
 type AccountReference = string | AuthenticatorAccount;
 
@@ -111,7 +112,7 @@ export class AuthenticatorVault {
       await this.initializeNow();
     }
     if (!this.encryptedVault) {
-      this.error = 'No encrypted vault exists yet.';
+      this.error = this.translate('noEncryptedVault');
       return;
     }
     if (!this.locked) {
@@ -128,7 +129,7 @@ export class AuthenticatorVault {
       await this.saveSessionKey(unlocked.key, this.encryptedVault);
       await this.refreshCodes();
     } catch {
-      this.error = 'Unlock failed. Check the password and try again.';
+      this.error = this.translate('unlockFailed');
     } finally {
       this.busy = false;
     }
@@ -137,7 +138,7 @@ export class AuthenticatorVault {
   async lock(): Promise<void> {
     await this.enqueueMutation(async () => {
       if (!this.passwordProtected) {
-        this.showNotice('Password protection is off.');
+        this.showNotice(this.translate('protectionIsOff'));
         return;
       }
 
@@ -148,7 +149,7 @@ export class AuthenticatorVault {
       this.accounts = [];
       this.codes = {};
       this.locked = true;
-      this.showNotice('Vault locked.');
+      this.showNotice(this.translate('vaultLocked'));
     });
   }
 
@@ -170,7 +171,7 @@ export class AuthenticatorVault {
       await this.updateAccountNow(
         account.id,
         { pinned: !account.pinned },
-        account.pinned ? 'Account unpinned.' : 'Account pinned.'
+        this.translate(account.pinned ? 'accountUnpinned' : 'accountPinned')
       );
     });
   }
@@ -180,7 +181,7 @@ export class AuthenticatorVault {
     await this.enqueueMutation(async () => {
       const target = await this.requireAccount(snapshot);
       const accounts = this.accounts.filter((account) => account.id !== target.id);
-      await this.persistData({ accounts, settings: this.settings }, 'Account removed.');
+      await this.persistData({ accounts, settings: this.settings }, this.translate('accountRemoved'));
       await this.refreshCodes();
     });
   }
@@ -251,15 +252,16 @@ export class AuthenticatorVault {
 
   async updateSettings(settings: Partial<AppSettings>): Promise<void> {
     const update = { ...settings };
-    await this.enqueueMutation(() =>
-      this.persistData(
+    await this.enqueueMutation(() => {
+      const nextSettings = { ...this.settings, ...update };
+      return this.persistData(
         {
           accounts: this.accounts,
-          settings: { ...this.settings, ...update }
+          settings: nextSettings
         },
-        'Settings saved.'
-      )
-    );
+        t(nextSettings.language, 'settingsSaved')
+      );
+    });
   }
 
   async changePassword(currentPassword: string, newPassword: string): Promise<void> {
@@ -274,13 +276,13 @@ export class AuthenticatorVault {
       let data = this.getCurrentData();
       if (this.passwordProtected) {
         if (!this.encryptedVault) {
-          throw new Error('No encrypted vault exists yet.');
+          throw new Error(this.translate('noEncryptedVault'));
         }
         try {
           const unlocked = await unlockVaultEnvelope(this.encryptedVault, currentPassword);
           data = normalizeVaultData(unlocked.data);
         } catch {
-          throw new Error('Current password is incorrect.');
+          throw new Error(this.translate('currentPasswordIncorrect'));
         }
       }
 
@@ -294,9 +296,11 @@ export class AuthenticatorVault {
       this.locked = false;
       this.applyUnlockedData(unlocked.data);
       await this.saveSessionKey(unlocked.key, unlocked.envelope);
-      this.showNotice(wasPasswordProtected ? 'Vault password changed.' : 'Vault password set.');
+      this.showNotice(
+        this.translate(wasPasswordProtected ? 'vaultPasswordChanged' : 'vaultPasswordSet')
+      );
     } catch (error) {
-      this.error = getErrorMessage(error);
+      this.error = getErrorMessage(error, this.translate('somethingWentWrong'));
     } finally {
       this.busy = false;
     }
@@ -308,15 +312,15 @@ export class AuthenticatorVault {
 
   private async removePasswordNow(currentPassword: string): Promise<void> {
     if (this.syncEnabled) {
-      this.error = 'Turn off Browser Sync before removing password protection.';
+      this.error = this.translate('syncDisableBeforeRemovingPassword');
       return;
     }
     if (!this.passwordProtected) {
-      this.showNotice('Password protection is already off.');
+      this.showNotice(this.translate('protectionAlreadyOff'));
       return;
     }
     if (!this.encryptedVault) {
-      this.error = 'No encrypted vault exists yet.';
+      this.error = this.translate('noEncryptedVault');
       return;
     }
 
@@ -328,11 +332,11 @@ export class AuthenticatorVault {
         const unlocked = await unlockVaultEnvelope(this.encryptedVault, currentPassword);
         data = normalizeVaultData(unlocked.data);
       } catch {
-        throw new Error('Current password is incorrect.');
+        throw new Error(this.translate('currentPasswordIncorrect'));
       }
 
       if (data.browserSync) {
-        throw new Error('Turn off Browser Sync before removing password protection.');
+        throw new Error(this.translate('syncDisableBeforeRemovingPassword'));
       }
 
       const plainVault = createPlainVaultRecord(data, this.plainVault);
@@ -345,9 +349,9 @@ export class AuthenticatorVault {
       this.locked = false;
       this.applyUnlockedData(plainVault.data);
       await clearVaultSessionKey();
-      this.showNotice('Vault password removed.');
+      this.showNotice(this.translate('vaultPasswordRemoved'));
     } catch (error) {
-      this.error = getErrorMessage(error);
+      this.error = getErrorMessage(error, this.translate('somethingWentWrong'));
     } finally {
       this.busy = false;
     }
@@ -365,7 +369,7 @@ export class AuthenticatorVault {
       this.applyVaultSnapshot(null);
       await clearVaultSessionKey();
     } catch (error) {
-      this.error = getErrorMessage(error);
+      this.error = getErrorMessage(error, this.translate('somethingWentWrong'));
     } finally {
       this.busy = false;
     }
@@ -489,7 +493,7 @@ export class AuthenticatorVault {
   }
 
   private async requireAccount(reference: AccountReference): Promise<AuthenticatorAccount> {
-    if (this.locked) throw new Error('Unlock the vault before making changes.');
+    if (this.locked) throw new Error(this.translate('unlockBeforeChanges'));
     const account = typeof reference === 'string'
       ? this.findAccount(reference)
       : await this.findReferencedAccount(reference);
@@ -500,7 +504,7 @@ export class AuthenticatorVault {
   private async updateAccountNow(
     reference: AccountReference,
     draft: Partial<AccountDraft>,
-    message: string | undefined = 'Account updated.'
+    message: string | undefined = this.translate('accountUpdated')
   ): Promise<void> {
     const account = await this.requireAccount(reference);
     const index = this.accounts.indexOf(account);
@@ -519,7 +523,7 @@ export class AuthenticatorVault {
 
   private async mergeAccounts(incoming: AuthenticatorAccount[]): Promise<{ imported: number; skipped: number }> {
     if (incoming.length === 0) {
-      this.showNotice('No accounts were found to import.');
+      this.showNotice(this.translate('noAccountsToImport'));
       return { imported: 0, skipped: 0 };
     }
 
@@ -529,13 +533,15 @@ export class AuthenticatorVault {
       this.browserSync
     );
     if (merged.imported === 0) {
-      this.showNotice('No new accounts were imported.');
+      this.showNotice(this.translate('noNewAccountsImported'));
       return { imported: 0, skipped: merged.skipped };
     }
 
     await this.persistData(
       { accounts: merged.accounts, settings: this.settings },
-      `${merged.imported} account${merged.imported === 1 ? '' : 's'} imported.`,
+      merged.imported === 1
+        ? this.translate('accountImportedOne')
+        : this.translate('accountsImportedMany', { count: merged.imported }),
       merged.browserSync
     );
     await this.refreshCodes();
@@ -547,7 +553,7 @@ export class AuthenticatorVault {
 
     if (this.passwordProtected) {
       if (!this.key || !this.encryptedVault) {
-        throw new Error('Unlock the vault before making changes.');
+        throw new Error(this.translate('unlockBeforeChanges'));
       }
 
       const envelope = await encryptVaultData(normalizedData, this.key, this.encryptedVault);
@@ -660,7 +666,7 @@ export class AuthenticatorVault {
       const localChanged = area === 'local' && Boolean(changes['vastblast.2fa-authenticator.vault']);
       const lockedElsewhere = area === 'session' && Boolean(changes['vastblast.2fa-authenticator.session-key']?.oldValue) && !changes['vastblast.2fa-authenticator.session-key'].newValue;
       if (lockedElsewhere) {
-        void this.initialize().catch(() => { this.error = 'Unable to reload the vault.'; });
+        void this.initialize().catch(() => { this.error = this.translate('vaultReloadFailed'); });
       } else if (localChanged || (syncChanged && this.syncEnabled)) {
         clearTimeout(timer);
         timer = setTimeout(() => {
@@ -707,6 +713,10 @@ export class AuthenticatorVault {
     this.clearNotice();
     this.error = '';
   }
+
+  private translate(key: MessageKey, values?: MessageValues): string {
+    return t(this.settings.language, key, values);
+  }
 }
 
 function normalizeVaultData(data: VaultData): VaultData {
@@ -719,8 +729,8 @@ function normalizeVaultData(data: VaultData): VaultData {
   };
 }
 
-function getErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Something went wrong.';
+function getErrorMessage(error: unknown, fallback = 'Something went wrong.'): string {
+  return error instanceof Error ? error.message : fallback;
 }
 
 export const authenticatorVault = new AuthenticatorVault();

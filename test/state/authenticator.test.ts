@@ -826,6 +826,23 @@ describe('AuthenticatorVault persistence and locking', () => {
     expect(reopened.passwordProtected).toBe(false);
     expect(reopened.accounts).toHaveLength(1);
   });
+
+  test('localizes vault notices and errors according to settings language', async () => {
+    const vault = new AuthenticatorVault();
+    await vault.initialize();
+    await vault.updateSettings({ language: 'es' });
+    expect(vault.notice).toBe('Configuración guardada.');
+
+    await vault.importText(OTPAUTH_URI);
+    expect(vault.notice).toBe('1 cuenta importada.');
+
+    await vault.togglePinAccount(vault.accounts[0]);
+    expect(vault.notice).toBe('Cuenta fijada.');
+
+    await vault.changePassword('', PASSWORD);
+    await vault.removePassword('wrong password');
+    expect(vault.error).toBe('La contraseña actual es incorrecta.');
+  });
 });
 
 function otpAuthUri(label: string): string {

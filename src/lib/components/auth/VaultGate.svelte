@@ -28,7 +28,7 @@
     localError = '';
 
     if (!hasVault && password !== confirmation) {
-      localError = 'Passwords do not match.';
+      localError = tr('passwordMismatch');
       return;
     }
 

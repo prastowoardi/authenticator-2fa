@@ -1,9 +1,12 @@
 <script lang="ts">
+  import { fade } from 'svelte/transition';
+  import Check from '@lucide/svelte/icons/check';
   import EllipsisVertical from '@lucide/svelte/icons/ellipsis-vertical';
   import GripVertical from '@lucide/svelte/icons/grip-vertical';
   import Pin from '@lucide/svelte/icons/pin';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import CountdownRing from './CountdownRing.svelte';
+  import { FADE_TRANSITION } from './transitions';
   import { authenticatorVault as vault } from '../../state/authenticator.svelte';
   import { tr } from '../../i18n/messages';
   import { AccountChangedError, getErrorMessage } from '../../auth/errors';
@@ -18,7 +21,8 @@
     reorderPending?: boolean;
     dragging?: boolean;
     dragStyle?: string;
-    oncodecopy: (value: string) => Promise<void>;
+    copied?: boolean;
+    oncodecopy: (value: string, accountId: string) => Promise<void>;
     onactions: (account: AuthenticatorAccount) => void;
     onreorderstart: (account: AuthenticatorAccount, event: PointerEvent) => void;
     onreorderkey: (account: AuthenticatorAccount, event: KeyboardEvent) => void;
@@ -34,6 +38,7 @@
     reorderPending = false,
     dragging = false,
     dragStyle = '',
+    copied = false,
     oncodecopy,
     onactions,
     onreorderstart,
@@ -57,7 +62,7 @@
     if (!value) {
       return;
     }
-    await oncodecopy(value);
+    await oncodecopy(value, account.id);
   }
 
   async function copyFromContextMenu(event: MouseEvent) {
@@ -87,8 +92,9 @@
 
 <li
   class={[
-    'relative flex items-center transition-colors',
-    dragging && 'bg-base-100 shadow-lg ring-1 ring-primary/30'
+    'relative flex items-center transition-colors duration-150',
+    dragging && 'bg-base-100 shadow-lg ring-1 ring-primary/30',
+    !dragging && copied && 'bg-success/8'
   ]}
   style={dragStyle}
   aria-label={contextualTitle}
@@ -151,13 +157,30 @@
           <span class="truncate">{account.label}</span>
         {/if}
       </span>
-      <span
-        class={[
-          'auth-code-value font-(family-name:--auth-code-font) text-[2.35rem] font-[450] leading-[0.95] mt-[0.3rem] tracking-normal lining-nums tabular-nums',
-          vault.settings.hideCodes ? 'text-base-content/35' : expiring ? 'text-error' : 'text-primary'
-        ]}
-      >
-        {vault.settings.hideCodes ? '••• •••' : displayCode}
+      <span class="mt-[0.3rem] flex items-center gap-2">
+        <span
+          class={[
+            'auth-code-value font-(family-name:--auth-code-font) text-[2.35rem] font-[450] leading-[0.95] tracking-normal lining-nums tabular-nums',
+            copied && !vault.settings.hideCodes
+              ? 'text-success'
+              : vault.settings.hideCodes
+                ? 'text-base-content/35'
+                : expiring
+                  ? 'text-error'
+                  : 'text-primary'
+          ]}
+        >
+          {vault.settings.hideCodes ? '••• •••' : displayCode}
+        </span>
+        {#if copied}
+          <span
+            class="grid size-6 shrink-0 place-items-center rounded-full bg-success/15 text-success"
+            transition:fade={FADE_TRANSITION}
+            aria-hidden="true"
+          >
+            <Check size={14} strokeWidth={2.5} />
+          </span>
+        {/if}
       </span>
     </span>
 

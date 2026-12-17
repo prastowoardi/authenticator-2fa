@@ -133,6 +133,8 @@
   let pageContext = $state.raw<PageContext | null>(null);
   let pageContextReady = $state(false);
   let allCodesRevealed = $state(false);
+  let copiedAccountId = $state<string | null>(null);
+  let copiedFeedbackTimer: ReturnType<typeof setTimeout> | undefined;
   let pageContextRequest = 0;
   let browserWindowId: number | undefined;
   // Set when the popup handed this window a task it could not finish itself.
@@ -218,6 +220,7 @@
     };
   });
   onDestroy(() => {
+    clearCopiedFeedback();
     cleanupAccountDrag();
   });
 
@@ -225,6 +228,7 @@
     if (vault.locked || !vault.hasVault) {
       untrack(() => {
         if (!vault.hasVault) view = 'codes';
+        clearCopiedFeedback();
         cleanupAccountDrag();
         editing = null;
         deleting = null;
@@ -427,11 +431,17 @@
       await action();
     } catch (error) {
       formError = error instanceof AccountChangedError
-        ? tr('accountChanged') : getErrorMessage(error, 'Unable to save account.');
+        ? tr('accountChanged') : getErrorMessage(error, tr('accountSaveFailed'));
     }
   }
 
-  async function copyCode(value: string) {
+  function clearCopiedFeedback() {
+    clearTimeout(copiedFeedbackTimer);
+    copiedFeedbackTimer = undefined;
+    copiedAccountId = null;
+  }
+
+  async function copyCode(value: string, accountId: string) {
     vault.error = '';
     try {
       await navigator.clipboard.writeText(value);
@@ -439,6 +449,15 @@
       vault.error = getErrorMessage(error, tr('copyFailed'));
       return;
     }
+
+    clearTimeout(copiedFeedbackTimer);
+    copiedAccountId = accountId;
+    copiedFeedbackTimer = setTimeout(() => {
+      if (copiedAccountId === accountId) {
+        copiedAccountId = null;
+      }
+      copiedFeedbackTimer = undefined;
+    }, 1400);
 
     if (!vault.settings.autoPasteCodes) {
       vault.showNotice(tr('copied'));
@@ -933,7 +952,7 @@
     try {
       await vault.reorderAccounts(accounts.map((account) => account.id));
     } catch (error) {
-      vault.error = getErrorMessage(error, 'Unable to update account order.');
+      vault.error = getErrorMessage(error, tr('accountReorderFailed'));
     }
   }
 
@@ -1055,6 +1074,7 @@
       reorderPending={reorderSaving}
       dragging={activeDragAccountId === account.id}
       dragStyle={getAccountDragStyle(account)}
+      copied={copiedAccountId === account.id}
       oncodecopy={copyCode}
       onactions={(item) => (actionsFor = item)}
       onreorderstart={startAccountDrag}
