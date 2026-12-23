@@ -32,7 +32,8 @@ function createManifest(target) {
     },
     action: {
       default_title: '__MSG_actionTitle__',
-      default_popup: 'index.html',
+      // The flag tells the page it is the toolbar popup (src/lib/extension/appWindow.ts).
+      default_popup: 'index.html?popup',
       default_icon: {
         16: 'icons/icon16.png',
         24: 'icons/icon24.png',
@@ -52,7 +53,8 @@ function createManifest(target) {
         description: '__MSG_commandOpenPopup__',
       },
     },
-    permissions: ['storage', 'activeTab', 'scripting'],
+    // `alarms` lets the background wipe the unlock key when auto-lock is due.
+    permissions: ['storage', 'activeTab', 'scripting', 'alarms'],
     content_security_policy: {
       extension_pages:
         "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; default-src 'self'",

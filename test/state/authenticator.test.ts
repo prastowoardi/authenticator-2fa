@@ -1,5 +1,10 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { loadStoredVault, loadVaultSessionKey, saveStoredVault } from '../../src/lib/auth/storage';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import {
+  expireVaultSessionKey,
+  loadStoredVault,
+  loadVaultSessionKey,
+  saveStoredVault
+} from '../../src/lib/auth/storage';
 import {
   DEFAULT_SETTINGS,
   type AppSettings,
@@ -297,6 +302,28 @@ describe('AuthenticatorVault persistence and locking', () => {
     expect(vault.sortedAccounts.map((account) => account.sortOrder)).toEqual([0, 1, 2, 3]);
   });
 
+  test('saving an open edit form preserves changes made in another window', async () => {
+    const vault = new AuthenticatorVault();
+    await vault.initialize();
+    await vault.addAccount({ label: 'Alice', secret: 'JBSWY3DPEHPK3PXP', type: 'hotp', counter: 4 });
+    const original = vault.accounts[0];
+
+    const otherWindow = new AuthenticatorVault();
+    await otherWindow.initialize();
+    await otherWindow.advanceHotp(original.id);
+    await otherWindow.updateAccount(original.id, { issuer: 'Work' });
+
+    await vault.updateAccount(original, {
+      issuer: original.issuer,
+      counter: original.counter,
+      label: 'Alice renamed'
+    });
+
+    const reopened = new AuthenticatorVault();
+    await reopened.initialize();
+    expect(reopened.accounts[0]).toMatchObject({ label: 'Alice renamed', issuer: 'Work', counter: 5 });
+  });
+
   test('settings persist without enabling password protection', async () => {
     const vault = new AuthenticatorVault();
     await vault.initialize();
@@ -350,6 +377,7 @@ describe('AuthenticatorVault persistence and locking', () => {
     expect(vault.settings.accountSortMode).toBe('contextual');
     expect(vault.settings.hideCodes).toBe(false);
     expect(vault.settings.alwaysShowAllCodes).toBe(false);
+    expect(vault.settings.autoLockMinutes).toBe(0);
   });
 
   test('normalizes regional and unsupported stored language values', async () => {
@@ -421,6 +449,7 @@ describe('AuthenticatorVault persistence and locking', () => {
       autoPasteCodes: false,
       accountSortMode: 'contextual',
       alwaysShowAllCodes: false,
+      autoLockMinutes: 0,
       autoBackupInterval: 'off'
     });
     expect(await loadStoredVault()).toBeNull();
@@ -566,6 +595,50 @@ describe('AuthenticatorVault persistence and locking', () => {
     await reopened.initialize();
     expect(reopened.locked).toBe(false);
     expect(reopened.settings.theme).toBe('dark');
+  });
+
+  test('a temporary session read failure preserves the key for the next open', async () => {
+    const { sessionStorage } = installMemoryStorage();
+    const vault = new AuthenticatorVault();
+    await vault.initialize();
+    await vault.importText(OTPAUTH_URI);
+    await vault.changePassword('', PASSWORD);
+
+    vi.spyOn(sessionStorage, 'getItem').mockImplementationOnce(() => {
+      throw new Error('session read failed');
+    });
+    const reopened = new AuthenticatorVault();
+    await reopened.initialize();
+    expect(reopened.locked).toBe(true);
+    expect(reopened.accounts).toEqual([]);
+
+    const retry = new AuthenticatorVault();
+    await retry.initialize();
+    expect(retry.locked).toBe(false);
+    expect(accountLabels(retry.accounts)).toEqual(['alice@example.com']);
+  });
+
+  test('unlock stays locked and can be retried when saving the session key fails', async () => {
+    const { sessionStorage } = installMemoryStorage();
+    const vault = new AuthenticatorVault();
+    await vault.initialize();
+    await vault.importText(OTPAUTH_URI);
+    await vault.changePassword('', PASSWORD);
+    await vault.lock();
+
+    vi.spyOn(sessionStorage, 'setItem').mockImplementationOnce(() => {
+      throw new Error('session write failed');
+    });
+    await vault.unlock(PASSWORD);
+    expect(vault.locked).toBe(true);
+    expect(vault.accounts).toEqual([]);
+    expect(vault.codes).toEqual({});
+    expect(vault.error).toBe('session write failed');
+
+    await vault.unlock(PASSWORD);
+    expect(vault.error).toBe('');
+    expect(vault.locked).toBe(false);
+    expect(accountLabels(vault.accounts)).toEqual(['alice@example.com']);
   });
 
   test('does not publish a stale code after the vault is locked', async () => {
@@ -844,6 +917,115 @@ describe('AuthenticatorVault persistence and locking', () => {
     expect(vault.error).toBe('La contraseña actual es incorrecta.');
   });
 });
+
+describe('AuthenticatorVault auto-lock', () => {
+  beforeEach(() => {
+    installStructuredCloneChromeStorage();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test('locks open pages once the vault goes unused for the chosen time', async () => {
+    const vault = await createProtectedVault();
+    await vault.updateSettings({ autoLockMinutes: 5 });
+    const reload = vi.spyOn(vault, 'initialize');
+    const stopWatching = vault.watchStorage();
+
+    try {
+      advanceMinutes(4);
+      await expireVaultSessionKey();
+      expect(reload).not.toHaveBeenCalled();
+      expect((await openPage()).locked).toBe(false);
+
+      advanceMinutes(2);
+      // The background runs this when the auto-lock alarm fires.
+      await expireVaultSessionKey();
+      expect(reload).toHaveBeenCalledOnce();
+      await reload.mock.results[0].value;
+      expect(vault.locked).toBe(true);
+      expect(vault.accounts).toHaveLength(0);
+      expect(vault.codes).toEqual({});
+    } finally {
+      stopWatching();
+    }
+
+    expect((await openPage()).locked).toBe(true);
+  });
+
+  test('using the vault postpones auto-lock', async () => {
+    const vault = await createProtectedVault();
+    await vault.updateSettings({ autoLockMinutes: 5 });
+
+    advanceMinutes(4);
+    await vault.recordActivity();
+    advanceMinutes(4);
+    expect((await openPage()).locked).toBe(false);
+
+    advanceMinutes(2);
+    expect((await openPage()).locked).toBe(true);
+  });
+
+  test('unlocking with the password restores the saved auto-lock time', async () => {
+    const vault = await createProtectedVault();
+    await vault.updateSettings({ autoLockMinutes: 15 });
+    await vault.lock();
+
+    const reopened = await openPage();
+    await reopened.unlock(PASSWORD);
+    expect(reopened.locked).toBe(false);
+
+    advanceMinutes(14);
+    expect((await openPage()).locked).toBe(false);
+    advanceMinutes(2);
+    expect((await openPage()).locked).toBe(true);
+  });
+
+  test('a failed auto-lock change is not shown as applied and can be retried', async () => {
+    const { sessionStorage } = installMemoryStorage();
+    const vault = await createProtectedVault();
+    vi.spyOn(sessionStorage, 'setItem').mockImplementationOnce(() => {
+      throw new Error('session write failed');
+    });
+
+    await expect(vault.updateSettings({ autoLockMinutes: 5 })).rejects.toThrow('session write failed');
+    expect(vault.settings.autoLockMinutes).toBe(0);
+
+    await vault.updateSettings({ autoLockMinutes: 5 });
+    advanceMinutes(6);
+    expect((await openPage()).locked).toBe(true);
+  });
+
+  test('turning auto-lock off keeps the vault unlocked until the browser closes', async () => {
+    const vault = await createProtectedVault();
+    await vault.updateSettings({ autoLockMinutes: 5 });
+    await vault.updateSettings({ autoLockMinutes: 0 });
+
+    advanceMinutes(24 * 60);
+    expect((await openPage()).locked).toBe(false);
+  });
+});
+
+async function createProtectedVault(): Promise<AuthenticatorVault> {
+  const vault = new AuthenticatorVault();
+  await vault.initialize();
+  await vault.importText(OTPAUTH_URI);
+  await vault.changePassword('', PASSWORD);
+  return vault;
+}
+
+async function openPage(): Promise<AuthenticatorVault> {
+  const page = new AuthenticatorVault();
+  await page.initialize();
+  return page;
+}
+
+function advanceMinutes(minutes: number): void {
+  vi.setSystemTime(Date.now() + minutes * 60_000);
+}
 
 function otpAuthUri(label: string): string {
   return `otpauth://totp/${encodeURIComponent(`Example:${label}`)}?secret=JBSWY3DPEHPK3PXP&issuer=Example`;

@@ -12,7 +12,8 @@ import {
   loadStoredVault,
   loadVaultSessionKey,
   saveStoredVault,
-  saveVaultSessionKey
+  saveVaultSessionKey,
+  touchVaultSessionKey
 } from '../auth/storage';
 import {
   createVaultEnvelope,
@@ -49,6 +50,9 @@ import { t, type MessageKey, type MessageValues } from '../i18n/messages';
 
 type AccountReference = string | AuthenticatorAccount;
 
+// Bounds session writes while someone uses a page; auto-lock may come this much early.
+const ACTIVITY_WRITE_INTERVAL_MS = 15_000;
+
 export class AuthenticatorVault {
   initialized = $state(false);
   hasVault = $state(false);
@@ -77,6 +81,7 @@ export class AuthenticatorVault {
   private plainVault: PlainVaultRecord | null = null;
   private mutationQueue: Promise<void> = Promise.resolve();
   private codeRefreshRequest = 0;
+  private lastActivityAt = 0;
 
   sortedAccounts = $derived.by(() => [...this.accounts].sort(compareAccountOrder));
 
@@ -122,14 +127,20 @@ export class AuthenticatorVault {
     this.busy = true;
     this.clearStatus();
     try {
-      const unlocked = await unlockVaultEnvelope(this.encryptedVault, password);
+      let unlocked: UnlockedVault;
+      try {
+        unlocked = await unlockVaultEnvelope(this.encryptedVault, password);
+      } catch {
+        this.error = this.translate('unlockFailed');
+        return;
+      }
+      await this.saveSessionKey(unlocked.key, this.encryptedVault, normalizeAppSettings(unlocked.data.settings));
       this.key = unlocked.key;
       this.applyUnlockedData(unlocked.data);
       this.locked = false;
-      await this.saveSessionKey(unlocked.key, this.encryptedVault);
       await this.refreshCodes();
-    } catch {
-      this.error = this.translate('unlockFailed');
+    } catch (error) {
+      this.error = getErrorMessage(error, this.translate('somethingWentWrong'));
     } finally {
       this.busy = false;
     }
@@ -161,6 +172,12 @@ export class AuthenticatorVault {
   async updateAccount(reference: AccountReference, draft: Partial<AccountDraft>): Promise<void> {
     const target = typeof reference === 'string' ? reference : { ...reference };
     const update = { ...draft };
+    if (typeof target !== 'string') {
+      // The form submits every field. Only write edits made since it opened.
+      for (const key of Object.keys(update) as (keyof AccountDraft)[]) {
+        if (update[key] === target[key]) delete update[key];
+      }
+    }
     await this.enqueueMutation(() => this.updateAccountNow(target, update));
   }
 
@@ -252,9 +269,14 @@ export class AuthenticatorVault {
 
   async updateSettings(settings: Partial<AppSettings>): Promise<void> {
     const update = { ...settings };
-    await this.enqueueMutation(() => {
+    await this.enqueueMutation(async () => {
       const nextSettings = { ...this.settings, ...update };
-      return this.persistData(
+      // Apply a new timeout to the current unlock before saving it, so a failed
+      // write never shows a timeout that is not in force.
+      if (update.autoLockMinutes !== undefined && this.key && this.encryptedVault) {
+        await this.saveSessionKey(this.key, this.encryptedVault, normalizeAppSettings(nextSettings));
+      }
+      await this.persistData(
         {
           accounts: this.accounts,
           settings: nextSettings
@@ -262,6 +284,23 @@ export class AuthenticatorVault {
         t(nextSettings.language, 'settingsSaved')
       );
     });
+  }
+
+  /** Postpones auto-lock while someone uses an open extension page. */
+  async recordActivity(): Promise<void> {
+    const now = Date.now();
+    if (
+      this.locked ||
+      !this.key ||
+      !this.settings.autoLockMinutes ||
+      Math.abs(now - this.lastActivityAt) < ACTIVITY_WRITE_INTERVAL_MS
+    ) {
+      return;
+    }
+
+    this.lastActivityAt = now;
+    // A missed write only locks the vault sooner.
+    await withVaultLock(touchVaultSessionKey).catch(() => undefined);
   }
 
   async changePassword(currentPassword: string, newPassword: string): Promise<void> {
@@ -402,8 +441,9 @@ export class AuthenticatorVault {
   private async applyStoredVault(stored: StoredVault | null): Promise<void> {
     let unlocked: UnlockedVault | null = null;
     if (isEncryptedVaultRecord(stored)) {
+      let sessionKey: JsonWebKey | null = null;
       try {
-        const sessionKey = await loadVaultSessionKey(getVaultKeyFingerprint(stored));
+        sessionKey = await loadVaultSessionKey(getVaultKeyFingerprint(stored));
         if (sessionKey) {
           const key = await importVaultKey(sessionKey);
           const result = await unlockVaultEnvelopeWithKey(stored, key);
@@ -411,7 +451,7 @@ export class AuthenticatorVault {
         }
       } catch {
         this.applyVaultSnapshot(stored);
-        await clearVaultSessionKey();
+        if (sessionKey) await clearVaultSessionKey();
         return;
       }
     }
@@ -690,8 +730,10 @@ export class AuthenticatorVault {
     this.storedSnapshot = JSON.stringify(record);
   }
 
-  private async saveSessionKey(key: CryptoKey, envelope: VaultEnvelope): Promise<void> {
-    await saveVaultSessionKey(getVaultKeyFingerprint(envelope), await exportVaultKey(key));
+  private async saveSessionKey(key: CryptoKey, envelope: VaultEnvelope, settings = this.settings): Promise<void> {
+    const jwk = await exportVaultKey(key);
+    await saveVaultSessionKey(getVaultKeyFingerprint(envelope), jwk, settings.autoLockMinutes * 60_000);
+    this.lastActivityAt = Date.now();
   }
 
   private applyUnlockedData(data: VaultData): void {

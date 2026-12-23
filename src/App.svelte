@@ -195,6 +195,11 @@
     const stopWatchingStorage = vault.watchStorage();
     void initializeApp();
     const timer = window.setInterval(() => void vault.refreshCodes(), 1000);
+    // Using the page postpones auto-lock; merely leaving it open does not.
+    const recordActivity = () => void vault.recordActivity();
+    const activityOptions = { capture: true, passive: true };
+    window.addEventListener('pointerdown', recordActivity, activityOptions);
+    window.addEventListener('keydown', recordActivity, activityOptions);
 
     const listener = (message: unknown) => {
       if (isPageScanCompleted(message)) {
@@ -213,6 +218,8 @@
 
     return () => {
       window.clearInterval(timer);
+      window.removeEventListener('pointerdown', recordActivity, activityOptions);
+      window.removeEventListener('keydown', recordActivity, activityOptions);
       stopWatchingStorage();
       if (hasRuntimeMessaging()) {
         chrome.runtime.onMessage.removeListener(listener);
@@ -256,6 +263,10 @@
     });
   });
 
+  $effect(() => {
+    document.documentElement.lang = vault.settings.language;
+  });
+
   // Keep the browser popup frame on the same theme as the app surface.
   $effect(() => {
     for (const element of [document.documentElement, document.body]) {
@@ -292,6 +303,8 @@
     try {
       browserWindowId = await getPageWindowId();
       await vault.initialize();
+      // Opening the extension counts as using it.
+      void vault.recordActivity();
       await refreshPageContext();
     } finally {
       pageContextReady = true;
@@ -490,9 +503,16 @@
     qrRenderRequest = request;
     qrAccount = account;
     qrDataUrl = '';
-    const dataUrl = await renderQrDataUrl(accountToOtpAuthUri(account));
-    if (!vault.locked && vault.hasVault && qrRenderRequest === request && qrAccount?.id === account.id) {
-      qrDataUrl = dataUrl;
+    try {
+      const dataUrl = await renderQrDataUrl(accountToOtpAuthUri(account));
+      if (!vault.locked && vault.hasVault && qrRenderRequest === request && qrAccount?.id === account.id) {
+        qrDataUrl = dataUrl;
+      }
+    } catch (error) {
+      if (qrRenderRequest === request) {
+        closeQr();
+        vault.error = getErrorMessage(error, tr('exportFailed'));
+      }
     }
   }
 

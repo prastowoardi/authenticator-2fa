@@ -21,6 +21,7 @@ const validVaultData: VaultData = {
     autoPasteCodes: false,
     accountSortMode: 'manual',
     alwaysShowAllCodes: false,
+    autoLockMinutes: 0,
     autoBackupInterval: 'off'
   }
 };
